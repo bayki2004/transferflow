@@ -172,6 +172,14 @@ COUNTRY_COORDS: dict[str, tuple[float, float]] = {
     # Oceania
     "Australia":            (-25.3, 133.8),
     "New Zealand":          (-40.9, 174.9),
+
+    # Continent centroids (used for continent-level flow types)
+    "Africa":               (  2.0,  20.0),
+    "Asia":                 ( 34.0, 100.0),
+    "Europe":               ( 54.0,  15.0),
+    "North America":        ( 40.0,-100.0),
+    "Oceania":              (-25.0, 135.0),
+    "South America":        (-15.0, -60.0),
 }
 
 # ---------------------------------------------------------------------------

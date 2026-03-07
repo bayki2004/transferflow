@@ -66,19 +66,37 @@ FLOW_TYPES = [
     "Country \u2192 Country",
     "Country \u2192 League",
     "Country \u2192 Club",
+    "Country \u2192 Continent",
     "Club \u2192 Country",
+    "Club \u2192 Continent",
+    "Continent \u2192 Continent",
+    "Continent \u2192 Country",
+    "Continent \u2192 League",
+    "Continent \u2192 Club",
 ]
 flow_type = st.sidebar.selectbox("Flow type", FLOW_TYPES)
 
-from_countries = st.sidebar.multiselect("From country", get_options("from_country"))
-to_countries   = st.sidebar.multiselect("To country",   get_options("to_country"))
+_src_is_continent = flow_type.startswith("Continent")
+_tgt_is_continent = flow_type.endswith("Continent")
+_src_is_club      = flow_type.startswith("Club")
+_tgt_is_club      = flow_type.endswith("Club")
+_tgt_is_league    = flow_type.endswith("League")
+
+from_countries = (
+    st.sidebar.multiselect("From country", get_options("from_country"))
+    if not _src_is_continent and not _src_is_club else []
+)
+to_countries = (
+    st.sidebar.multiselect("To country", get_options("to_country"))
+    if not _tgt_is_continent and not _tgt_is_club and not _tgt_is_league else []
+)
 from_clubs = (
     st.sidebar.multiselect("From club", get_options("from_club"))
-    if flow_type == "Club \u2192 Country" else []
+    if _src_is_club else []
 )
 to_clubs = (
     st.sidebar.multiselect("To club", get_options("to_club"))
-    if flow_type == "Country \u2192 Club" else []
+    if _tgt_is_club else []
 )
 
 st.sidebar.divider()
@@ -188,9 +206,9 @@ except Exception as exc:
 # ---------------------------------------------------------------------------
 if not df.empty:
     if from_countries:
-        df = df[df["source_country"].isin(from_countries)]
+        df = df[df["source_name"].isin(from_countries)]
     if to_countries:
-        df = df[df["target_country"].isin(to_countries)]
+        df = df[df["target_name"].isin(to_countries)]
     if from_clubs:
         df = df[df["source_name"].isin(from_clubs)]
     if to_clubs:

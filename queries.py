@@ -154,8 +154,20 @@ def get_transfers_for_flow(
         src_col, tgt_col = "from_country", "to_league"
     elif flow_type == "Country → Club":
         src_col, tgt_col = "from_country", "to_club"
+    elif flow_type == "Country → Continent":
+        src_col, tgt_col = "from_country", "to_continent"
     elif flow_type == "Club → Country":
         src_col, tgt_col = "from_club", "to_country"
+    elif flow_type == "Club → Continent":
+        src_col, tgt_col = "from_club", "to_continent"
+    elif flow_type == "Continent → Continent":
+        src_col, tgt_col = "from_continent", "to_continent"
+    elif flow_type == "Continent → Country":
+        src_col, tgt_col = "from_continent", "to_country"
+    elif flow_type == "Continent → League":
+        src_col, tgt_col = "from_continent", "to_league"
+    elif flow_type == "Continent → Club":
+        src_col, tgt_col = "from_continent", "to_club"
     else:
         return pd.DataFrame()
 
@@ -262,6 +274,84 @@ def get_flows(
             FROM transfers
             WHERE from_country <> to_country {sc} {lc} {fc} {cc} {tc} {yc} {nc} {ac}
             GROUP BY from_club, from_country, to_country
+            HAVING COUNT(*) >= {min_n}
+            ORDER BY n_transfers DESC, total_fee_m DESC
+        """
+
+    elif flow_type == "Continent → Continent":
+        sql = f"""
+            SELECT from_continent AS source_name, from_continent AS source_country,
+                   to_continent AS target_name, to_continent AS target_country,
+                   COUNT(*) AS n_transfers,
+                   ROUND(COALESCE(SUM(fee), 0) / 1e6, 1) AS total_fee_m
+            FROM transfers
+            WHERE from_continent <> to_continent {sc} {lc} {fc} {cc} {tc} {yc} {nc} {ac}
+            GROUP BY from_continent, to_continent
+            HAVING COUNT(*) >= {min_n}
+            ORDER BY n_transfers DESC, total_fee_m DESC
+        """
+
+    elif flow_type == "Continent → Country":
+        sql = f"""
+            SELECT from_continent AS source_name, from_continent AS source_country,
+                   to_country AS target_name, to_country AS target_country,
+                   COUNT(*) AS n_transfers,
+                   ROUND(COALESCE(SUM(fee), 0) / 1e6, 1) AS total_fee_m
+            FROM transfers
+            WHERE from_continent <> to_continent {sc} {lc} {fc} {cc} {tc} {yc} {nc} {ac}
+            GROUP BY from_continent, to_country, to_continent
+            HAVING COUNT(*) >= {min_n}
+            ORDER BY n_transfers DESC, total_fee_m DESC
+        """
+
+    elif flow_type == "Continent → League":
+        sql = f"""
+            SELECT from_continent AS source_name, from_continent AS source_country,
+                   to_league AS target_name, to_country AS target_country,
+                   COUNT(*) AS n_transfers,
+                   ROUND(COALESCE(SUM(fee), 0) / 1e6, 1) AS total_fee_m
+            FROM transfers
+            WHERE from_continent <> to_continent {sc} {lc} {fc} {cc} {tc} {yc} {nc} {ac}
+            GROUP BY from_continent, to_league, to_country
+            HAVING COUNT(*) >= {min_n}
+            ORDER BY n_transfers DESC, total_fee_m DESC
+        """
+
+    elif flow_type == "Continent → Club":
+        sql = f"""
+            SELECT from_continent AS source_name, from_continent AS source_country,
+                   to_club AS target_name, to_country AS target_country,
+                   COUNT(*) AS n_transfers,
+                   ROUND(COALESCE(SUM(fee), 0) / 1e6, 1) AS total_fee_m
+            FROM transfers
+            WHERE from_continent <> to_continent {sc} {lc} {fc} {cc} {tc} {yc} {nc} {ac}
+            GROUP BY from_continent, to_club, to_country
+            HAVING COUNT(*) >= {min_n}
+            ORDER BY n_transfers DESC, total_fee_m DESC
+        """
+
+    elif flow_type == "Country → Continent":
+        sql = f"""
+            SELECT from_country AS source_name, from_country AS source_country,
+                   to_continent AS target_name, to_continent AS target_country,
+                   COUNT(*) AS n_transfers,
+                   ROUND(COALESCE(SUM(fee), 0) / 1e6, 1) AS total_fee_m
+            FROM transfers
+            WHERE from_continent <> to_continent {sc} {lc} {fc} {cc} {tc} {yc} {nc} {ac}
+            GROUP BY from_country, to_continent, from_continent
+            HAVING COUNT(*) >= {min_n}
+            ORDER BY n_transfers DESC, total_fee_m DESC
+        """
+
+    elif flow_type == "Club → Continent":
+        sql = f"""
+            SELECT from_club AS source_name, from_country AS source_country,
+                   to_continent AS target_name, to_continent AS target_country,
+                   COUNT(*) AS n_transfers,
+                   ROUND(COALESCE(SUM(fee), 0) / 1e6, 1) AS total_fee_m
+            FROM transfers
+            WHERE from_continent <> to_continent {sc} {lc} {fc} {cc} {tc} {yc} {nc} {ac}
+            GROUP BY from_club, from_country, to_continent
             HAVING COUNT(*) >= {min_n}
             ORDER BY n_transfers DESC, total_fee_m DESC
         """
