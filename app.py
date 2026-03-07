@@ -1,6 +1,6 @@
 """
 app.py – Transfer Flow Visualiser
-Streamlit + pydeck 3-D arc map of football transfer flows.
+Streamlit + pydeck arc map of football transfer flows.
 
 Run:  uv run streamlit run app.py
 """
@@ -22,16 +22,51 @@ from queries import (
 
 st.set_page_config(page_title="Transfer Flow Visualiser", layout="wide")
 
+st.markdown("""
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600&family=Lora:ital,wght@0,400;0,500;1,400&display=swap');
+
+html, body, p, li, td, th, label, input, textarea, select {
+    font-family: 'Lora', Georgia, 'Times New Roman', serif !important;
+}
+
+h1, h2, h3, h4 {
+    font-family: 'Playfair Display', Georgia, serif !important;
+    letter-spacing: 0.01em;
+}
+
+.stMetric label {
+    font-family: 'Playfair Display', Georgia, serif !important;
+    font-size: 0.78rem !important;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: #777 !important;
+}
+
+.stMetric [data-testid="metric-value"] {
+    font-family: 'Playfair Display', Georgia, serif !important;
+    font-size: 2.1rem !important;
+    font-weight: 600;
+    color: #1c1c1e !important;
+}
+
+section[data-testid="stSidebar"] {
+    border-right: 1px solid #ddd;
+    background-color: #f0ede8 !important;
+}
+</style>
+""", unsafe_allow_html=True)
+
 # ---------------------------------------------------------------------------
 # Sidebar controls
 # ---------------------------------------------------------------------------
-st.sidebar.title("⚽ Transfer Flows")
+st.sidebar.title("Transfer Flows")
 
 FLOW_TYPES = [
-    "Country → Country",
-    "Country → League",
-    "Country → Club",
-    "Club → Country",
+    "Country \u2192 Country",
+    "Country \u2192 League",
+    "Country \u2192 Club",
+    "Club \u2192 Country",
 ]
 flow_type = st.sidebar.selectbox("Flow type", FLOW_TYPES)
 
@@ -39,11 +74,11 @@ from_countries = st.sidebar.multiselect("From country", get_options("from_countr
 to_countries   = st.sidebar.multiselect("To country",   get_options("to_country"))
 from_clubs = (
     st.sidebar.multiselect("From club", get_options("from_club"))
-    if flow_type == "Club → Country" else []
+    if flow_type == "Club \u2192 Country" else []
 )
 to_clubs = (
     st.sidebar.multiselect("To club", get_options("to_club"))
-    if flow_type == "Country → Club" else []
+    if flow_type == "Country \u2192 Club" else []
 )
 
 st.sidebar.divider()
@@ -105,7 +140,7 @@ age_min, age_max = st.sidebar.slider(
 
 st.sidebar.divider()
 
-metric = st.sidebar.radio("Arc thickness =", ["Transfer count", "Total fee (€M)"])
+metric = st.sidebar.radio("Arc thickness", ["Transfer count", "Total fee (€M)"])
 
 min_n = st.sidebar.slider("Min transfers per flow", min_value=1, max_value=50, value=3)
 
@@ -119,9 +154,9 @@ fee_min_m, fee_max_m = st.sidebar.slider(
     format="€%.0fM",
 )
 
-if flow_type in ("Club → Country", "Country → Club"):
+if flow_type in ("Club \u2192 Country", "Country \u2192 Club"):
     st.sidebar.caption(
-        "ℹ️ Club arcs are plotted at their **country** centroid, "
+        "Club arcs are plotted at their country centroid, "
         "not the club's exact city."
     )
 
@@ -172,7 +207,6 @@ if not df.empty:
     df["src_lng"] = df["source_coords"].apply(lambda c: c[1])
     df["tgt_lat"] = df["target_coords"].apply(lambda c: c[0])
     df["tgt_lng"] = df["target_coords"].apply(lambda c: c[1])
-    # Drop rows where source == target position (no visible arc)
     df = df[
         (df["src_lat"] != df["tgt_lat"]) | (df["src_lng"] != df["tgt_lng"])
     ]
@@ -194,8 +228,7 @@ col3.metric(
 if df.empty:
     st.info(
         "No flows match the current filters. "
-        "Try lowering the **Min transfers** slider or changing the season.",
-        icon="🗺️",
+        "Try lowering the Min transfers slider or changing the season."
     )
 else:
     # Normalise 0→1 based on selected metric
@@ -204,56 +237,31 @@ else:
     v_min, v_max = vals.min(), vals.max()
     t = (vals - v_min) / (v_max - v_min) if v_max > v_min else vals * 0 + 0.5
 
-    df["line_width"] = 1 + 5 * t
+    # Arc width: fine hairline for low-volume, substantial for high-volume
+    df["arc_width"] = (0.8 + 7 * t).round(2)
 
-    # Per-row colour: thin=faded blue → thick=bright white
-    # alpha: 25 (barely visible) → 230 (solid)
+    # Source: slate blue — calm, directional origin
+    # Target: dusty terracotta — warm, distinct destination
+    # Alpha: low-traffic arcs fade, dominant flows are solid
     def lerp(a, b, ti):
         return int(a + (b - a) * ti)
 
-    df["line_color"] = [
-        [lerp(80, 255, ti), lerp(140, 255, ti), lerp(255, 255, ti), lerp(25, 230, ti)]
-        for ti in t
-    ]
+    df["src_color"] = [[48, 90, 150, lerp(40, 210, ti)] for ti in t]
+    df["tgt_color"] = [[188, 90, 70, lerp(40, 210, ti)] for ti in t]
 
-    # Build arrowhead triangles (flat polygon at the target end)
-    def make_arrowhead(row, size=0.8):
-        dx = row["tgt_lng"] - row["src_lng"]
-        dy = row["tgt_lat"] - row["src_lat"]
-        length = np.sqrt(dx**2 + dy**2)
-        if length < 1e-6:
-            return None
-        ux, uy = dx / length, dy / length   # unit direction
-        px, py = -uy, ux                     # perpendicular
-        tip  = [row["tgt_lng"], row["tgt_lat"]]
-        left = [row["tgt_lng"] - ux*size - px*size*0.45,
-                row["tgt_lat"] - uy*size - py*size*0.45]
-        right= [row["tgt_lng"] - ux*size + px*size*0.45,
-                row["tgt_lat"] - uy*size + py*size*0.45]
-        return [tip, left, right]
-
-    df["arrowhead"] = df.apply(make_arrowhead, axis=1)
-
-    line_layer = pdk.Layer(
-        "LineLayer",
+    arc_layer = pdk.Layer(
+        "ArcLayer",
         data=df,
         get_source_position=["src_lng", "src_lat"],
         get_target_position=["tgt_lng", "tgt_lat"],
-        get_color="line_color",
-        get_width="line_width",
-        width_scale=1,
+        get_source_color="src_color",
+        get_target_color="tgt_color",
+        get_width="arc_width",
+        width_scale=2,
         width_min_pixels=1,
+        get_height=0.12,
         pickable=True,
         auto_highlight=True,
-    )
-
-    arrow_layer = pdk.Layer(
-        "PolygonLayer",
-        data=df.dropna(subset=["arrowhead"]),
-        get_polygon="arrowhead",
-        get_fill_color="line_color",
-        filled=True,
-        pickable=False,
     )
 
     view_state = pdk.ViewState(
@@ -262,21 +270,40 @@ else:
 
     tooltip = {
         "html": (
-            "<b>{source_name}</b> → <b>{target_name}</b><br/>"
+            "<b style='font-family:Georgia,serif'>{source_name}</b>"
+            " &rarr; "
+            "<b style='font-family:Georgia,serif'>{target_name}</b><br/>"
             "Transfers: {n_transfers}<br/>"
-            "Fees: €{total_fee_m}M"
+            "Fees: &euro;{total_fee_m}M"
         ),
-        "style": {"backgroundColor": "steelblue", "color": "white"},
+        "style": {
+            "backgroundColor": "#1c1c1e",
+            "color": "#f5f0e8",
+            "fontFamily": "Georgia, serif",
+            "fontSize": "13px",
+            "padding": "8px 12px",
+            "borderRadius": "4px",
+        },
     }
 
     deck = pdk.Deck(
-        layers=[line_layer, arrow_layer],
+        layers=[arc_layer],
         initial_view_state=view_state,
-        map_style="dark",
+        map_style="light",
         tooltip=tooltip,
     )
 
     st.pydeck_chart(deck, use_container_width=True)
+
+    # Legend
+    st.markdown(
+        "<p style='font-size:0.8rem; color:#888; margin-top:4px;'>"
+        "<span style='color:#305a96'>&#9644;</span> Origin &nbsp;&nbsp;"
+        "<span style='color:#bc5a46'>&#9644;</span> Destination &nbsp;&nbsp;"
+        "Colour intensity and width scale with volume."
+        "</p>",
+        unsafe_allow_html=True,
+    )
 
 # ---------------------------------------------------------------------------
 # Flow summary table + drill-down
@@ -301,7 +328,7 @@ with st.expander("Flow summary", expanded=False):
             idx = selected_rows[0]
             row = df.iloc[idx]
             st.markdown(
-                f"**{row['source_name']} → {row['target_name']}** "
+                f"**{row['source_name']} \u2192 {row['target_name']}** "
                 f"— {int(row['n_transfers'])} individual transfers"
             )
             detail = get_transfers_for_flow(
