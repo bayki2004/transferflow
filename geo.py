@@ -1,8 +1,10 @@
 """
 geo.py – static geography lookups for the Transfer Flow Visualiser.
 
-COUNTRY_COORDS  : country name  →  (lat, lng) centroid
-LEAGUE_COUNTRY  : league display name  →  country name
+COUNTRY_COORDS    : country name  →  (lat, lng) centroid
+COUNTRY_CONTINENT : country name  →  continent name
+LEAGUE_COUNTRY    : league display name  →  country name
+LEAGUE_TIER       : league display name  →  division tier (1 = top flight)
 """
 
 COUNTRY_COORDS: dict[str, tuple[float, float]] = {
@@ -49,6 +51,14 @@ COUNTRY_COORDS: dict[str, tuple[float, float]] = {
     "Armenia":              (40.1,  45.0),
     "Azerbaijan":           (40.1,  47.6),
     "Georgia":              (42.3,  43.4),
+    "Iceland":              (64.9, -18.0),
+    "Cyprus":               (35.1,  33.4),
+    "Lithuania":            (55.2,  23.9),
+    "Latvia":               (56.9,  24.6),
+    "Estonia":              (58.6,  25.0),
+    "Luxembourg":           (49.8,   6.1),
+    "Malta":                (35.9,  14.4),
+    "Monaco":               (43.7,   7.4),
 
     # British Isles extras
     "Ireland":              (53.4,  -8.0),
@@ -77,6 +87,10 @@ COUNTRY_COORDS: dict[str, tuple[float, float]] = {
     "Trinidad and Tobago":  ( 10.7, -61.2),
     "Curaçao":              ( 12.2, -69.0),
     "Curacao":              ( 12.2, -69.0),
+    "Guatemala":            ( 15.8, -90.2),
+    "El Salvador":          ( 13.8, -88.9),
+    "Dominican Republic":   ( 18.7, -70.2),
+    "Haiti":                ( 19.0, -72.3),
 
     # Africa
     "Morocco":              ( 31.8,  -7.1),
@@ -95,35 +109,243 @@ COUNTRY_COORDS: dict[str, tuple[float, float]] = {
     "Mali":                 ( 17.6,  -1.8),
     "Gabon":                ( -0.8,  11.6),
     "Cape Verde":           ( 16.5, -23.0),
+    "Burkina Faso":         ( 12.4,  -1.6),
+    "Zimbabwe":             (-19.0,  29.2),
+    "Tanzania":             ( -6.4,  34.9),
+    "Kenya":                (  0.0,  37.9),
+    "Ethiopia":             (  9.1,  40.5),
+    "Mozambique":           (-18.7,  35.5),
+    "Angola":               (-11.2,  17.9),
+    "Zambia":               (-13.1,  27.8),
+    "Uganda":               (  1.4,  32.3),
+    "Libya":                ( 26.3,  17.2),
+    "Sudan":                ( 12.9,  30.2),
+    "Niger":                ( 17.6,   8.1),
+    "Togo":                 (  8.6,   0.8),
+    "Benin":                (  9.3,   2.3),
+    "Equatorial Guinea":    (  1.7,  10.3),
+    "Sierra Leone":         (  8.5, -11.8),
+    "Liberia":              (  6.4,  -9.4),
+    "Rwanda":               ( -1.9,  29.9),
+    "Comoros":              (-11.7,  43.3),
+    "Gambia":               ( 13.4, -15.3),
+    "The Gambia":           ( 13.4, -15.3),  # alias
+    "Guinea-Bissau":        ( 12.0, -14.9),
+    "Mauritania":           ( 21.0, -10.9),
+    "São Tomé and Príncipe":( 0.2,    6.6),
 
-    # Asia / Oceania
+    # Asia
     "Japan":                ( 36.2, 138.3),
     "South Korea":          ( 35.9, 127.8),
     "Korea, South":         ( 35.9, 127.8),
     "China":                ( 35.9, 104.2),
-    "Australia":            (-25.3, 133.8),
-    "New Zealand":          (-40.9, 174.9),
+    "India":                ( 20.6,  78.9),
     "Israel":               ( 31.0,  34.9),
     "Saudi Arabia":         ( 23.9,  45.1),
     "Qatar":                ( 25.4,  51.2),
     "United Arab Emirates": ( 23.4,  53.8),
     "Iran":                 ( 32.4,  53.7),
     "Iraq":                 ( 33.2,  43.7),
+    "Kuwait":               ( 29.3,  47.5),
+    "Bahrain":              ( 26.0,  50.6),
+    "Hongkong":             ( 22.3, 114.2),
+    "Hong Kong":            ( 22.3, 114.2),
+    "Jordan":               ( 30.6,  36.2),
+    "Lebanon":              ( 33.9,  35.9),
+    "Syria":                ( 34.8,  38.6),
+    "Uzbekistan":           ( 41.4,  64.6),
+    "Kazakhstan":           ( 47.2,  67.0),
+    "Kyrgyzstan":           ( 41.2,  74.8),
+    "Tajikistan":           ( 38.9,  71.3),
+    "Turkmenistan":         ( 38.9,  59.6),
+    "Afghanistan":          ( 33.9,  67.7),
+    "Pakistan":             ( 30.4,  69.3),
+    "Bangladesh":           ( 23.7,  90.4),
+    "Myanmar":              ( 17.1,  96.0),
+    "Thailand":             ( 15.9, 100.9),
+    "Vietnam":              ( 14.1, 108.3),
+    "Indonesia":            ( -2.5, 118.0),
+    "Philippines":          ( 12.9, 121.8),
+    "Malaysia":             (  3.1, 109.5),
+    "Singapore":            (  1.4, 103.8),
+
+    # Oceania
+    "Australia":            (-25.3, 133.8),
+    "New Zealand":          (-40.9, 174.9),
 }
+
+# ---------------------------------------------------------------------------
+# Continent mapping
+# ---------------------------------------------------------------------------
+
+COUNTRY_CONTINENT: dict[str, str] = {
+    # Europe
+    "England": "Europe", "Scotland": "Europe", "Wales": "Europe",
+    "Northern Ireland": "Europe", "Ireland": "Europe",
+    "Spain": "Europe", "Germany": "Europe", "Italy": "Europe",
+    "France": "Europe", "Portugal": "Europe", "Netherlands": "Europe",
+    "Belgium": "Europe", "Türkiye": "Europe", "Turkey": "Europe",
+    "Switzerland": "Europe", "Austria": "Europe", "Greece": "Europe",
+    "Denmark": "Europe", "Sweden": "Europe", "Norway": "Europe",
+    "Finland": "Europe", "Poland": "Europe", "Czech Republic": "Europe",
+    "Slovakia": "Europe", "Hungary": "Europe", "Romania": "Europe",
+    "Bulgaria": "Europe", "Ukraine": "Europe", "Russia": "Europe",
+    "Belarus": "Europe", "Slovenia": "Europe", "Croatia": "Europe",
+    "Serbia": "Europe", "Bosnia and Herzegovina": "Europe",
+    "Bosnia-Herzegovina": "Europe", "North Macedonia": "Europe",
+    "Albania": "Europe", "Kosovo": "Europe", "Montenegro": "Europe",
+    "Moldova": "Europe", "Armenia": "Europe", "Azerbaijan": "Europe",
+    "Georgia": "Europe", "Iceland": "Europe", "Cyprus": "Europe",
+    "Lithuania": "Europe", "Latvia": "Europe", "Estonia": "Europe",
+    "Luxembourg": "Europe", "Malta": "Europe", "Monaco": "Europe",
+    # North America
+    "United States": "North America", "Canada": "North America",
+    "Mexico": "North America", "Costa Rica": "North America",
+    "Honduras": "North America", "Panama": "North America",
+    "Jamaica": "North America", "Cuba": "North America",
+    "Trinidad and Tobago": "North America", "Curaçao": "North America",
+    "Curacao": "North America", "Guatemala": "North America",
+    "El Salvador": "North America", "Dominican Republic": "North America",
+    "Haiti": "North America",
+    # South America
+    "Brazil": "South America", "Argentina": "South America",
+    "Colombia": "South America", "Uruguay": "South America",
+    "Chile": "South America", "Peru": "South America",
+    "Ecuador": "South America", "Venezuela": "South America",
+    "Paraguay": "South America", "Bolivia": "South America",
+    # Africa
+    "Morocco": "Africa", "Senegal": "Africa", "Nigeria": "Africa",
+    "Ghana": "Africa", "Ivory Coast": "Africa", "Cameroon": "Africa",
+    "Egypt": "Africa", "South Africa": "Africa", "Tunisia": "Africa",
+    "Algeria": "Africa", "DR Congo": "Africa", "Congo": "Africa",
+    "Guinea": "Africa", "Mali": "Africa", "Gabon": "Africa",
+    "Cape Verde": "Africa", "Burkina Faso": "Africa", "Zimbabwe": "Africa",
+    "Tanzania": "Africa", "Kenya": "Africa", "Ethiopia": "Africa",
+    "Mozambique": "Africa", "Angola": "Africa", "Zambia": "Africa",
+    "Uganda": "Africa", "Libya": "Africa", "Sudan": "Africa",
+    "Niger": "Africa", "Togo": "Africa", "Benin": "Africa",
+    "Equatorial Guinea": "Africa", "Sierra Leone": "Africa",
+    "Liberia": "Africa", "Rwanda": "Africa", "Comoros": "Africa",
+    "Gambia": "Africa", "The Gambia": "Africa",
+    "Guinea-Bissau": "Africa", "Mauritania": "Africa",
+    "Cote d'Ivoire": "Africa",
+    "São Tomé and Príncipe": "Africa",
+    # Asia
+    "Japan": "Asia", "South Korea": "Asia", "Korea, South": "Asia",
+    "China": "Asia", "India": "Asia", "Israel": "Asia",
+    "Saudi Arabia": "Asia", "Qatar": "Asia",
+    "United Arab Emirates": "Asia", "Iran": "Asia", "Iraq": "Asia",
+    "Kuwait": "Asia", "Bahrain": "Asia", "Hongkong": "Asia", "Hong Kong": "Asia",
+    "Jordan": "Asia", "Lebanon": "Asia", "Syria": "Asia",
+    "Uzbekistan": "Asia", "Kazakhstan": "Asia", "Kyrgyzstan": "Asia",
+    "Tajikistan": "Asia", "Turkmenistan": "Asia", "Afghanistan": "Asia",
+    "Pakistan": "Asia", "Bangladesh": "Asia", "Myanmar": "Asia",
+    "Thailand": "Asia", "Vietnam": "Asia", "Indonesia": "Asia",
+    "Philippines": "Asia", "Malaysia": "Asia", "Singapore": "Asia",
+    # Oceania
+    "Australia": "Oceania", "New Zealand": "Oceania",
+}
+
+# ---------------------------------------------------------------------------
+# League → country and tier
+# ---------------------------------------------------------------------------
 
 # Maps each league's display name (as stored in to_league) to its host country name
 LEAGUE_COUNTRY: dict[str, str] = {
-    "Premier League":   "England",
-    "La Liga":          "Spain",
-    "Bundesliga":       "Germany",
-    "Serie A":          "Italy",
-    "Ligue 1":          "France",
-    "Primeira Liga":    "Portugal",
-    "Eredivisie":       "Netherlands",
-    "First Division A": "Belgium",
-    "Premiership":      "Scotland",
-    "Süper Lig":        "Türkiye",
-    "Série A":          "Brazil",
-    "Superliga":        "Argentina",
-    "MLS":              "United States",
+    # Existing leagues
+    "Premier League":         "England",
+    "La Liga":                "Spain",
+    "Bundesliga":             "Germany",
+    "Serie A":                "Italy",
+    "Ligue 1":                "France",
+    "Primeira Liga":          "Portugal",
+    "Eredivisie":             "Netherlands",
+    "First Division A":       "Belgium",
+    "Premiership":            "Scotland",
+    "Süper Lig":              "Türkiye",
+    "Série A":                "Brazil",
+    "Superliga":              "Argentina",
+    "MLS":                    "United States",
+    # Europe – second divisions
+    "Championship":           "England",
+    "Segunda División":       "Spain",
+    "2. Bundesliga":          "Germany",
+    "Serie B":                "Italy",
+    "Ligue 2":                "France",
+    # Europe – additional top flights
+    "Russian Premier League": "Russia",
+    "Super League":           "Greece",
+    "Danish Superliga":       "Denmark",
+    "Allsvenskan":            "Sweden",
+    "Eliteserien":            "Norway",
+    "Swiss Super League":     "Switzerland",
+    "Austrian Bundesliga":    "Austria",
+    "Ekstraklasa":            "Poland",
+    "Czech First League":     "Czech Republic",
+    "Liga I":                 "Romania",
+    "HNL":                    "Croatia",
+    "Ukrainian Premier League": "Ukraine",
+    "Serbian SuperLiga":      "Serbia",
+    "NB I":                   "Hungary",
+    "Fortuna Liga":           "Slovakia",
+    "First Professional League": "Bulgaria",
+    "PrvaLiga":               "Slovenia",
+    "Urvalsdeild":            "Iceland",
+    "First Division":         "Cyprus",
+    # Americas
+    "Liga MX":                "Mexico",
+    "Chilean Primera División": "Chile",
+    "Liga BetPlay":           "Colombia",
+    "LigaPro":                "Ecuador",
+    "Liga 1":                 "Peru",
+    "Uruguayan Primera División": "Uruguay",
+    "Venezuelan Primera División": "Venezuela",
+    "Paraguayan División Profesional": "Paraguay",
+    "Bolivian División Profesional": "Bolivia",
+    # Asia
+    "J1 League":              "Japan",
+    "K League 1":             "South Korea",   # future use when correct ID found
+    "Saudi Pro League":       "Saudi Arabia",
+    "UAE Pro League":         "United Arab Emirates",
+    "Persian Gulf Pro League": "Iran",          # future use when correct ID found
+    "League of Ireland":      "Ireland",        # IR1 resolves to this on Transfermarkt
+    "Chinese Super League":   "China",
+    "Indian Super League":    "India",
+    "Stars League":           "Qatar",
+    # Africa (South African PSL omitted — ID unverified, will re-add after dry-run)
+    "Egyptian Premier League": "Egypt",
+    "Botola Pro":             "Morocco",
+    "NPFL":                   "Nigeria",
+    "Ghanaian Premier League": "Ghana",
+    "Ligue Professionnelle 1": "Tunisia",
+    # Oceania
+    "A-League":               "Australia",
+}
+
+# Division tier per league (1 = top flight, 2 = second division, etc.)
+LEAGUE_TIER: dict[str, int] = {
+    # Top-flight leagues (tier 1)
+    "Premier League": 1, "La Liga": 1, "Bundesliga": 1,
+    "Serie A": 1, "Ligue 1": 1, "Primeira Liga": 1,
+    "Eredivisie": 1, "First Division A": 1, "Premiership": 1,
+    "Süper Lig": 1, "Série A": 1, "Superliga": 1, "MLS": 1,
+    "Russian Premier League": 1, "Super League": 1, "Danish Superliga": 1,
+    "Allsvenskan": 1, "Eliteserien": 1, "Swiss Super League": 1,
+    "Austrian Bundesliga": 1, "Ekstraklasa": 1, "Czech First League": 1,
+    "Liga I": 1, "HNL": 1, "Ukrainian Premier League": 1,
+    "Serbian SuperLiga": 1, "NB I": 1, "Fortuna Liga": 1,
+    "First Professional League": 1, "PrvaLiga": 1, "Urvalsdeild": 1,
+    "First Division": 1, "Liga MX": 1, "Chilean Primera División": 1,
+    "Liga BetPlay": 1, "LigaPro": 1, "Liga 1": 1,
+    "Uruguayan Primera División": 1, "Venezuelan Primera División": 1,
+    "Paraguayan División Profesional": 1, "Bolivian División Profesional": 1,
+    "J1 League": 1, "K League 1": 1, "Saudi Pro League": 1,
+    "UAE Pro League": 1, "Persian Gulf Pro League": 1, "League of Ireland": 1,
+    "Chinese Super League": 1, "Indian Super League": 1, "Stars League": 1,
+    "Egyptian Premier League": 1,
+    "Botola Pro": 1, "NPFL": 1, "Ghanaian Premier League": 1,
+    "Ligue Professionnelle 1": 1, "A-League": 1,
+    # Second divisions (tier 2)
+    "Championship": 2, "Segunda División": 2, "2. Bundesliga": 2,
+    "Serie B": 2, "Ligue 2": 2,
 }

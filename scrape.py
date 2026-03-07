@@ -17,6 +17,7 @@ import duckdb
 import pandas as pd
 import requests
 from bs4 import BeautifulSoup
+from geo import COUNTRY_CONTINENT, LEAGUE_TIER
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -25,20 +26,92 @@ from bs4 import BeautifulSoup
 DB_PATH = "transfers.duckdb"
 
 # league_id: (transfermarkt slug, display name, country name)
+# NOTE: Transfermarkt slugs/IDs should be verified with --dry-run before a
+#       full scrape. New entries are best-effort and may need slug corrections.
 LEAGUES = {
-    "GB1":  ("premier-league",       "Premier League",   "England"),
-    "ES1":  ("primera-division",     "La Liga",          "Spain"),
-    "L1":   ("1-bundesliga",         "Bundesliga",       "Germany"),
-    "IT1":  ("serie-a",              "Serie A",          "Italy"),
-    "FR1":  ("ligue-1",              "Ligue 1",          "France"),
-    "PO1":  ("liga-nos",             "Primeira Liga",    "Portugal"),
-    "NL1":  ("eredivisie",           "Eredivisie",       "Netherlands"),
-    "BE1":  ("jupiler-pro-league",   "First Division A", "Belgium"),
-    "SC1":  ("scottish-premiership", "Premiership",      "Scotland"),
-    "TR1":  ("super-lig",            "Süper Lig",        "Türkiye"),
-    "BRA1": ("campeonato-brasileiro-serie-a", "Série A", "Brazil"),
-    "AR1N": ("superliga",            "Superliga",        "Argentina"),
-    "MLS1": ("major-league-soccer",  "MLS",              "United States"),
+    # ── Europe: Big 5 ─────────────────────────────────────────────────────
+    "GB1":   ("premier-league",              "Premier League",               "England"),
+    "GB2":   ("championship",               "Championship",                 "England"),
+    "ES1":   ("primera-division",           "La Liga",                      "Spain"),
+    "ES2":   ("segunda-division",           "Segunda División",              "Spain"),
+    "L1":    ("1-bundesliga",               "Bundesliga",                   "Germany"),
+    "L2":    ("2-bundesliga",               "2. Bundesliga",                "Germany"),
+    "IT1":   ("serie-a",                    "Serie A",                      "Italy"),
+    "IT2":   ("serie-b",                    "Serie B",                      "Italy"),
+    "FR1":   ("ligue-1",                    "Ligue 1",                      "France"),
+    "FR2":   ("ligue-2",                    "Ligue 2",                      "France"),
+    # ── Europe: Other top flights ──────────────────────────────────────────
+    "PO1":   ("liga-nos",                   "Primeira Liga",                "Portugal"),
+    "NL1":   ("eredivisie",                 "Eredivisie",                   "Netherlands"),
+    "BE1":   ("jupiler-pro-league",         "First Division A",             "Belgium"),
+    "SC1":   ("scottish-premiership",       "Premiership",                  "Scotland"),
+    "TR1":   ("super-lig",                  "Süper Lig",                    "Türkiye"),
+    "RU1":   ("premier-liga",               "Russian Premier League",       "Russia"),
+    "GR1":   ("super-league-1",             "Super League",                 "Greece"),
+    "DK1":   ("superliga",                  "Danish Superliga",             "Denmark"),
+    "SW1":   ("allsvenskan",                "Allsvenskan",                  "Sweden"),
+    "NO1":   ("eliteserien",                "Eliteserien",                  "Norway"),
+    # C1 is Transfermarkt's legacy competition ID for the Swiss Super League.
+    # CH1 is the newer alias but returns no data; C1 with slug "super-league" works.
+    "C1":    ("super-league",               "Swiss Super League",           "Switzerland"),
+    "A1":    ("bundesliga",                 "Austrian Bundesliga",          "Austria"),
+    "PL1":   ("ekstraklasa",                "Ekstraklasa",                  "Poland"),
+    "CZ1":   ("czech-liga",                 "Czech First League",           "Czech Republic"),
+    "RO1":   ("liga-i",                     "Liga I",                       "Romania"),
+    # KR1 = Croatian HNL on Transfermarkt (KR = Kroatien in German naming)
+    "KR1":   ("hnl",                        "HNL",                          "Croatia"),
+    # HR1 slug "hnl" returned 0 rows — ID unverified for Croatia, KR1 is correct
+    # "HR1": ("hnl", "HNL", "Croatia"),  -- superseded by KR1 above
+    "UA1":   ("premier-liga",               "Ukrainian Premier League",     "Ukraine"),
+    "SER1":  ("super-liga",                 "Serbian SuperLiga",            "Serbia"),
+    "HU1":   ("nb-i",                       "NB I",                         "Hungary"),
+    # SLO1 slug "prvalaga" = Slovak Fortuna Liga on Transfermarkt
+    "SLO1":  ("prvalaga",                   "Fortuna Liga",                 "Slovakia"),
+    # SK1 slug "fortuna-liga" returned 0 rows — SLO1 is the working ID for Slovakia
+    # "SK1": ("fortuna-liga", "Fortuna Liga", "Slovakia"),  -- superseded by SLO1 above
+    "BUL1":  ("efbet-liga",                 "First Professional League",    "Bulgaria"),
+    # Slovenian PrvaLiga ID unverified — needs dry-run (not SLO1)
+    # "???": ("prvaliga", "PrvaLiga", "Slovenia"),
+    "IS1":   ("urvalsdeild",                "Urvalsdeild",                  "Iceland"),
+    "CY1":   ("first-division",             "First Division",               "Cyprus"),
+    # ── Americas ───────────────────────────────────────────────────────────
+    "BRA1":  ("campeonato-brasileiro-serie-a", "Série A",                   "Brazil"),
+    "AR1N":  ("superliga",                  "Superliga",                    "Argentina"),
+    "MLS1":  ("major-league-soccer",        "MLS",                          "United States"),
+    "MEX1":  ("liga-mx-clausura",           "Liga MX",                      "Mexico"),
+    "CL1":   ("primera-division",           "Chilean Primera División",     "Chile"),
+    "CO1":   ("primera-a",                  "Liga BetPlay",                 "Colombia"),
+    "EC1":   ("serie-a",                    "LigaPro",                      "Ecuador"),
+    "PE1":   ("primera-division",           "Liga 1",                       "Peru"),
+    "UY1":   ("primera-division",           "Uruguayan Primera División",   "Uruguay"),
+    "VE1":   ("primera-division",           "Venezuelan Primera División",  "Venezuela"),
+    "PAR1":  ("primera-division",           "Paraguayan División Profesional", "Paraguay"),
+    "BOL1":  ("division-profesional",       "Bolivian División Profesional", "Bolivia"),
+    # ── Asia ───────────────────────────────────────────────────────────────
+    "JP1":   ("j1-league",                  "J1 League",                    "Japan"),
+    # KR1 now used for Croatia HNL above; K League 1 ID unverified — needs dry-run
+    # "???": ("k-league-1", "K League 1", "South Korea"),
+    # NOTE: Saudi Pro League IDs already handled by SA1 above.
+    "CUAE":  ("uae-arabian-gulf-league",    "UAE Pro League",               "United Arab Emirates"),
+    # IR1 slug "iran-pro-league" = League of Ireland on Transfermarkt
+    "IR1":   ("iran-pro-league",            "League of Ireland",            "Ireland"),
+    # Persian Gulf Pro League (Iran) ID unverified — needs dry-run
+    # "???": ("persian-gulf-pro-league", "Persian Gulf Pro League", "Iran"),
+    "CN1":   ("super-league",               "Chinese Super League",         "China"),
+    "IND1":  ("indian-super-league",        "Indian Super League",          "India"),
+    "QAT1":  ("stars-league",               "Stars League",                 "Qatar"),
+    # ── Asia (continued) ────────────────────────────────────────────────────
+    # SA1 is Transfermarkt's ID for the Saudi Pro League (not South Africa).
+    # South Africa PSL ID is unverified (try ZA1) — add after dry-run confirmation.
+    "SA1":   ("premier-division",           "Saudi Pro League",             "Saudi Arabia"),
+    # ── Africa ─────────────────────────────────────────────────────────────
+    "EGY1":  ("premier-league",             "Egyptian Premier League",      "Egypt"),
+    "MAR1":  ("botola-pro",                 "Botola Pro",                   "Morocco"),
+    "NG1":   ("npfl",                       "NPFL",                         "Nigeria"),
+    "GHA1":  ("premier-league",             "Ghanaian Premier League",      "Ghana"),
+    "TUN1":  ("ligue-professionnelle-1",    "Ligue Professionnelle 1",      "Tunisia"),
+    # ── Oceania ────────────────────────────────────────────────────────────
+    "AUS1":  ("a-league",                   "A-League",                     "Australia"),
 }
 
 SEASONS = list(range(2015, 2025))  # 2015/16 through 2024/25
@@ -76,6 +149,17 @@ def fetch(url: str) -> BeautifulSoup | None:
 # ---------------------------------------------------------------------------
 # Parsing
 # ---------------------------------------------------------------------------
+
+_YOUTH_RE = re.compile(
+    r"\b(U\d{2}|II|III|IV|Reserves?|Youth|Academy|Jugend|Jong|Espoirs|Primavera|Cantera|B)\b",
+    flags=re.IGNORECASE,
+)
+
+
+def is_youth_club(name: str | None) -> bool:
+    """Return True if the club name looks like a youth / reserve / B team."""
+    return bool(_YOUTH_RE.search(name)) if name else False
+
 
 def parse_fee(text: str) -> float | None:
     """Convert a Transfermarkt fee string like '€45.00m' or '€500Th.' to EUR float.
@@ -162,23 +246,29 @@ def parse_player_row(cells: list, to_club: str, to_club_id: str,
         is_loan = "loan" in fee_text.lower()
 
         return {
-            "season":          str(season),
-            "player_name":     player_name,
-            "player_id":       player_id,
-            "position":        position,
-            "nationality":     nationality,
-            "age":             age,
-            "from_club":       from_club,
-            "from_club_id":    from_club_id,
-            "from_league":     None,        # not available on this page
-            "from_country":    from_country,
-            "to_club":         to_club,
-            "to_club_id":      to_club_id,
-            "to_league":       league_name,
-            "to_country":      country_code,
-            "fee":             fee,
-            "is_loan":         is_loan,
-            "transfer_window": None,
+            "season":           str(season),
+            "player_name":      player_name,
+            "player_id":        player_id,
+            "position":         position,
+            "nationality":      nationality,
+            "age":              age,
+            "from_club":        from_club,
+            "from_club_id":     from_club_id,
+            "from_league":      None,        # not available on this page
+            "from_league_tier": None,        # follows from from_league (always NULL for now)
+            "from_country":     from_country,
+            "from_continent":   COUNTRY_CONTINENT.get(from_country) if from_country else None,
+            "from_is_youth":    is_youth_club(from_club),
+            "to_club":          to_club,
+            "to_club_id":       to_club_id,
+            "to_league":        league_name,
+            "to_league_tier":   LEAGUE_TIER.get(league_name),
+            "to_country":       country_code,
+            "to_continent":     COUNTRY_CONTINENT.get(country_code) if country_code else None,
+            "to_is_youth":      is_youth_club(to_club),
+            "fee":              fee,
+            "is_loan":          is_loan,
+            "transfer_window":  None,
         }
     except Exception:
         return None
@@ -251,24 +341,30 @@ def scrape_league_season(league_id: str, season: int) -> pd.DataFrame | None:
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS transfers (
-    transfer_id     INTEGER PRIMARY KEY,
-    season          VARCHAR,
-    player_name     VARCHAR,
-    player_id       VARCHAR,
-    position        VARCHAR,
-    nationality     VARCHAR,
-    age             INTEGER,
-    from_club       VARCHAR,
-    from_club_id    VARCHAR,
-    from_league     VARCHAR,
-    from_country    VARCHAR,
-    to_club         VARCHAR,
-    to_club_id      VARCHAR,
-    to_league       VARCHAR,
-    to_country      VARCHAR,
-    fee             DOUBLE,
-    is_loan         BOOLEAN,
-    transfer_window VARCHAR
+    transfer_id      INTEGER PRIMARY KEY,
+    season           VARCHAR,
+    player_name      VARCHAR,
+    player_id        VARCHAR,
+    position         VARCHAR,
+    nationality      VARCHAR,
+    age              INTEGER,
+    from_club        VARCHAR,
+    from_club_id     VARCHAR,
+    from_league      VARCHAR,
+    from_league_tier INTEGER,
+    from_country     VARCHAR,
+    from_continent   VARCHAR,
+    from_is_youth    BOOLEAN,
+    to_club          VARCHAR,
+    to_club_id       VARCHAR,
+    to_league        VARCHAR,
+    to_league_tier   INTEGER,
+    to_country       VARCHAR,
+    to_continent     VARCHAR,
+    to_is_youth      BOOLEAN,
+    fee              DOUBLE,
+    is_loan          BOOLEAN,
+    transfer_window  VARCHAR
 );
 """
 
@@ -284,12 +380,22 @@ def setup_db(con: duckdb.DuckDBPyConnection) -> None:
 def insert(con: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> int:
     before = con.execute("SELECT COUNT(*) FROM transfers").fetchone()[0]
     con.execute("""
-        INSERT OR IGNORE INTO transfers
+        INSERT OR IGNORE INTO transfers (
+            transfer_id,
+            season, player_name, player_id, position, nationality, age,
+            from_club, from_club_id, from_league, from_league_tier,
+            from_country, from_continent, from_is_youth,
+            to_club, to_club_id, to_league, to_league_tier,
+            to_country, to_continent, to_is_youth,
+            fee, is_loan, transfer_window
+        )
         SELECT
             nextval('transfer_seq'),
             season, player_name, player_id, position, nationality, age,
-            from_club, from_club_id, from_league, from_country,
-            to_club, to_club_id, to_league, to_country,
+            from_club, from_club_id, from_league, from_league_tier,
+            from_country, from_continent, from_is_youth,
+            to_club, to_club_id, to_league, to_league_tier,
+            to_country, to_continent, to_is_youth,
             fee, is_loan, transfer_window
         FROM df
     """)
@@ -343,7 +449,7 @@ if __name__ == "__main__":
     parser.add_argument("--dry-run", action="store_true",
                         help="Scrape one page, print parsed rows, exit without writing DB")
     parser.add_argument("--league", choices=list(LEAGUES.keys()), default=None,
-                        help="Scrape a single league only (e.g. GB1)")
+                        help=f"Scrape a single league only (e.g. GB1). Choices: {list(LEAGUES.keys())}")
     args = parser.parse_args()
 
     if args.league and args.league not in LEAGUES:

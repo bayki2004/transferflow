@@ -1,10 +1,7 @@
 """
 queries.py – DuckDB query helpers for the Transfer Flow Visualiser.
 
-EXERCISE: Fill in each SQL string marked with  # TODO
-          (app.py calls these functions; run `uv run streamlit run app.py` to test)
-
-Every get_flows() branch must return a DataFrame with these six columns:
+Every get_flows() branch returns a DataFrame with these six columns:
     source_name    – display label of the source  (country / club)
     source_country – country name used to look up the source map pin
     target_name    – display label of the target  (country / league / club)
@@ -28,17 +25,15 @@ def _con() -> duckdb.DuckDBPyConnection:
 # Helper: build optional WHERE clause fragments from sidebar selections
 # ---------------------------------------------------------------------------
 
-def _season_clause(season: str) -> str:
-    """Return a SQL fragment like  AND season = '2022'  or empty string."""
-    # TODO: return an empty string when season == "All",
-    #       otherwise return  f"AND season = '{season}'"
-    if season == "All":
+def _season_clause(season_from: str, season_to: str) -> str:
+    if season_from == "All" and season_to == "All":
         return ""
-    return f"AND season = '{season}'"
+    if season_from == season_to:
+        return f"AND season = '{season_from}'"
+    return f"AND season BETWEEN '{season_from}' AND '{season_to}'"
 
 
 def _fee_clause(fee_min_m: float, fee_max_m: float, abs_max_m: float) -> str:
-    """Return a SQL fragment filtering on fee, or empty string when at defaults."""
     at_default = (fee_min_m <= 0) and (fee_max_m >= abs_max_m)
     if at_default:
         return ""
@@ -48,11 +43,57 @@ def _fee_clause(fee_min_m: float, fee_max_m: float, abs_max_m: float) -> str:
 
 
 def _loan_clause(transfer_type: str) -> str:
-    """Return a SQL fragment that filters on is_loan, or empty string."""
-    # TODO: return "AND is_loan = FALSE"  for "Permanent"
-    #             "AND is_loan = TRUE"   for "Loan"
-    #             ""                     for "All"
-    return f"AND is_loan = {transfer_type == 'Loan'}" if transfer_type == "Loan" else f"AND is_loan = {transfer_type == 'Permanent'}" if transfer_type == "Permanent" else ""
+    if transfer_type == "Loan":
+        return "AND is_loan = TRUE"
+    if transfer_type == "Permanent":
+        return "AND is_loan = FALSE"
+    return ""
+
+
+def _continent_clause(from_continents: list[str], to_continents: list[str]) -> str:
+    parts = []
+    if from_continents:
+        vals = ", ".join(f"'{c}'" for c in from_continents)
+        parts.append(f"AND from_continent IN ({vals})")
+    if to_continents:
+        vals = ", ".join(f"'{c}'" for c in to_continents)
+        parts.append(f"AND to_continent IN ({vals})")
+    return " ".join(parts)
+
+
+def _tier_clause(from_tier: int | None, to_tier: int | None) -> str:
+    parts = []
+    if from_tier is not None:
+        parts.append(f"from_league_tier = {from_tier}")
+    if to_tier is not None:
+        parts.append(f"to_league_tier = {to_tier}")
+    return ("AND " + " AND ".join(parts)) if parts else ""
+
+
+def _youth_clause(from_youth: str, to_youth: str) -> str:
+    parts = []
+    if from_youth == "Youth only":
+        parts.append("from_is_youth = TRUE")
+    elif from_youth == "Non-youth only":
+        parts.append("from_is_youth = FALSE")
+    if to_youth == "Youth only":
+        parts.append("to_is_youth = TRUE")
+    elif to_youth == "Non-youth only":
+        parts.append("to_is_youth = FALSE")
+    return ("AND " + " AND ".join(parts)) if parts else ""
+
+
+def _nationality_clause(nationalities: list[str]) -> str:
+    if not nationalities:
+        return ""
+    vals = ", ".join(f"'{n}'" for n in nationalities)
+    return f"AND nationality IN ({vals})"
+
+
+def _age_clause(age_min: int, age_max: int, abs_min: int, abs_max: int) -> str:
+    if age_min == abs_min and age_max == abs_max:
+        return ""
+    return f"AND age BETWEEN {age_min} AND {age_max}"
 
 
 # ---------------------------------------------------------------------------
@@ -69,6 +110,16 @@ def get_fee_range() -> tuple[float, float]:
     return (round(row[0] or 0.0, 1), round(row[1] or 0.0, 1))
 
 
+def get_age_range() -> tuple[int, int]:
+    """Return (min_age, max_age) across all transfers with a known age."""
+    con = _con()
+    row = con.execute(
+        "SELECT MIN(age), MAX(age) FROM transfers WHERE age IS NOT NULL"
+    ).fetchone()
+    con.close()
+    return (int(row[0] or 15), int(row[1] or 45))
+
+
 def get_options(field: str) -> list[str]:
     """Return sorted distinct non-null values for a given column (for filter dropdowns)."""
     con = _con()
@@ -81,131 +132,139 @@ def get_options(field: str) -> list[str]:
 
 def get_seasons() -> list[str]:
     """Return all distinct season values, newest first."""
-    # TODO: query  SELECT DISTINCT season FROM transfers ORDER BY season DESC
-    #       and return the values as a plain Python list[str]
     con = _con()
     return con.execute("SELECT DISTINCT season FROM transfers ORDER BY season DESC").fetchdf().season.tolist()
-    
+
+
+def get_transfers_for_flow(
+    flow_type: str,
+    source_name: str,
+    target_name: str,
+    season_from: str = "All",
+    season_to: str = "All",
+    transfer_type: str = "All",
+) -> pd.DataFrame:
+    """Return individual player rows for a specific aggregated flow."""
+    sc = _season_clause(season_from, season_to)
+    lc = _loan_clause(transfer_type)
+
+    if flow_type == "Country → Country":
+        src_col, tgt_col = "from_country", "to_country"
+    elif flow_type == "Country → League":
+        src_col, tgt_col = "from_country", "to_league"
+    elif flow_type == "Country → Club":
+        src_col, tgt_col = "from_country", "to_club"
+    elif flow_type == "Club → Country":
+        src_col, tgt_col = "from_club", "to_country"
+    else:
+        return pd.DataFrame()
+
+    # Escape single quotes in names to prevent SQL errors
+    src_safe = source_name.replace("'", "''")
+    tgt_safe = target_name.replace("'", "''")
+
+    sql = f"""
+        SELECT player_name, age, nationality, position,
+               from_club, from_country, to_club, to_country,
+               to_league, season,
+               ROUND(COALESCE(fee, 0) / 1e6, 2) AS fee_m,
+               is_loan
+        FROM transfers
+        WHERE {src_col} = '{src_safe}'
+          AND {tgt_col} = '{tgt_safe}'
+          {sc} {lc}
+        ORDER BY season DESC, fee_m DESC
+    """
+    con = _con()
+    df = con.execute(sql).df()
+    con.close()
+    return df
 
 
 def get_flows(
     flow_type: str,
-    season: str,
+    season_from: str,
+    season_to: str,
     transfer_type: str,
     min_n: int,
     fee_min_m: float = 0.0,
     fee_max_m: float = 1e9,
     abs_max_m: float = 1e9,
+    from_continents: list[str] | None = None,
+    to_continents: list[str] | None = None,
+    from_tier: int | None = None,
+    to_tier: int | None = None,
+    from_youth: str = "All",
+    to_youth: str = "All",
+    nationalities: list[str] | None = None,
+    age_min: int = 0,
+    age_max: int = 99,
+    abs_age_min: int = 0,
+    abs_age_max: int = 99,
 ) -> pd.DataFrame:
-    """
-    Run the appropriate aggregation query and return a tidy DataFrame.
-
-    Parameters
-    ----------
-    flow_type     : one of "Country → Country", "Country → League",
-                    "Country → Club", "Club → Country"
-    season        : "All"  or  a season string like "2022"
-    transfer_type : "All", "Permanent", or "Loan"
-    min_n         : minimum number of transfers for a flow to be included
-    fee_min_m     : minimum individual transfer fee in €M (0 = no lower bound)
-    fee_max_m     : maximum individual transfer fee in €M
-    abs_max_m     : the absolute DB maximum used to detect "no upper bound"
-    """
-    sc = _season_clause(season)
+    """Run the appropriate aggregation query and return a tidy DataFrame."""
+    sc = _season_clause(season_from, season_to)
     lc = _loan_clause(transfer_type)
     fc = _fee_clause(fee_min_m, fee_max_m, abs_max_m)
+    cc = _continent_clause(from_continents or [], to_continents or [])
+    tc = _tier_clause(from_tier, to_tier)
+    yc = _youth_clause(from_youth, to_youth)
+    nc = _nationality_clause(nationalities or [])
+    ac = _age_clause(age_min, age_max, abs_age_min, abs_age_max)
 
     con = _con()
 
-    # ------------------------------------------------------------------
-    # BRANCH 1 – Country → Country
-    # ------------------------------------------------------------------
-    # Each row = one (from_country, to_country) pair.
-    # source_country and source_name are both from_country.
-    # target_country and target_name are both to_country.
-    # Only keep cross-country moves (from_country <> to_country).
-    # Apply season and loan filters; require COUNT(*) >= min_n.
     if flow_type == "Country → Country":
-        sql = f"SELECT from_country as source_name,from_country as source_country, to_country as target_name, to_country as target_country, COUNT(*) as n_transfers, ROUND(COALESCE(SUM(fee),0)/1e6, 1) as total_fee_m from transfers WHERE from_country <> to_country {sc} {lc} {fc} GROUP BY from_country, to_country HAVING COUNT(*) >= {min_n};"
+        sql = f"""
+            SELECT from_country AS source_name, from_country AS source_country,
+                   to_country AS target_name, to_country AS target_country,
+                   COUNT(*) AS n_transfers,
+                   ROUND(COALESCE(SUM(fee), 0) / 1e6, 1) AS total_fee_m
+            FROM transfers
+            WHERE from_country <> to_country {sc} {lc} {fc} {cc} {tc} {yc} {nc} {ac}
+            GROUP BY from_country, to_country
+            HAVING COUNT(*) >= {min_n}
+            ORDER BY n_transfers DESC, total_fee_m DESC
         """
-            -- TODO: write the SELECT / FROM / WHERE / GROUP BY / HAVING / ORDER BY
-            --
-            -- Required output columns (in this order):
-            --   source_name    VARCHAR   ← from_country
-            --   source_country VARCHAR   ← from_country
-            --   target_name    VARCHAR   ← to_country
-            --   target_country VARCHAR   ← to_country
-            --   n_transfers    INTEGER   ← COUNT(*)
-            --   total_fee_m    DOUBLE    ← ROUND(COALESCE(SUM(fee),0)/1e6, 1)
-            --
-            -- Filters:
-            --   from_country IS NOT NULL
-            --   to_country   IS NOT NULL
-            --   from_country <> to_country
-            --   {sc}   ← season filter (already formatted)
-            --   {lc}   ← loan filter   (already formatted)
-            --   HAVING COUNT(*) >= {min_n}
-            --
-            -- Hint: you can reference the Python variables sc, lc, min_n
-            --       directly inside this f-string.
 
-            SELECT NULL AS source_name,    -- replace with real columns
-                   NULL AS source_country,
-                   NULL AS target_name,
-                   NULL AS target_country,
-                   0    AS n_transfers,
-                   0.0  AS total_fee_m
-            WHERE FALSE                    -- remove this stub line
-
-
-        """  # TODO: replace the stub SELECT above with the real query
-
-    # ------------------------------------------------------------------
-    # BRANCH 2 – Country → League
-    # ------------------------------------------------------------------
-    # Each row = one (from_country, to_league) pair.
-    # source = from_country (both name and country).
-    # target_name = to_league;  target_country = to_country
-    #   (so the arc lands on the league's host country).
     elif flow_type == "Country → League":
-        sql = f"select from_country as source_name, from_country as source_country, to_league as target_name, to_country as target_country, count(*) as n_transfers, round(coalesce(sum(fee),0)/1e6,1) as total_fee_m from transfers where from_country <> to_country {sc} {lc} {fc} group by from_country, to_league, to_country having count(*) >= {min_n};"
-        text_ = f"""
-            -- TODO: same structure as Country → Country, but GROUP BY
-            --   from_country, to_league, to_country
-            -- and use:
-            --   source_name    ← from_country
-            --   source_country ← from_country
-            --   target_name    ← to_league
-            --   target_country ← to_country
+        sql = f"""
+            SELECT from_country AS source_name, from_country AS source_country,
+                   to_league AS target_name, to_country AS target_country,
+                   COUNT(*) AS n_transfers,
+                   ROUND(COALESCE(SUM(fee), 0) / 1e6, 1) AS total_fee_m
+            FROM transfers
+            WHERE from_country <> to_country {sc} {lc} {fc} {cc} {tc} {yc} {nc} {ac}
+            GROUP BY from_country, to_league, to_country
+            HAVING COUNT(*) >= {min_n}
+            ORDER BY n_transfers DESC, total_fee_m DESC
+        """
 
-            SELECT NULL AS source_name,
-                   NULL AS source_country,
-                   NULL AS target_name,
-                   NULL AS target_country,
-                   0    AS n_transfers,
-                   0.0  AS total_fee_m
-            WHERE FALSE
-        """  # TODO"""
-
-    # ------------------------------------------------------------------
-    # BRANCH 3 – Country → Club
-    # ------------------------------------------------------------------
-    # Each row = one (from_country, to_club) pair.
-    # source = from_country; target = to_club, plotted at to_country centroid.
-    # Add LIMIT 200 to cap map clutter.
     elif flow_type == "Country → Club":
-        sql = f"select from_country as source_name, from_country as source_country, to_club as target_name, to_country as target_country, count(*) as n_transfers, round(coalesce(sum(fee),0)/1e6,1) as total_fee_m from transfers where from_country <> to_country {sc} {lc} {fc} group by from_country, to_club, to_country having count(*) >= {min_n};"
-        
+        sql = f"""
+            SELECT from_country AS source_name, from_country AS source_country,
+                   to_club AS target_name, to_country AS target_country,
+                   COUNT(*) AS n_transfers,
+                   ROUND(COALESCE(SUM(fee), 0) / 1e6, 1) AS total_fee_m
+            FROM transfers
+            WHERE from_country <> to_country {sc} {lc} {fc} {cc} {tc} {yc} {nc} {ac}
+            GROUP BY from_country, to_club, to_country
+            HAVING COUNT(*) >= {min_n}
+            ORDER BY n_transfers DESC, total_fee_m DESC
+        """
 
-    # ------------------------------------------------------------------
-    # BRANCH 4 – Club → Country
-    # ------------------------------------------------------------------
-    # Each row = one (from_club, to_country) pair.
-    # The club arc originates at from_country's centroid (noted in UI).
-    # Add LIMIT 200.
     elif flow_type == "Club → Country":
-        sql = f"select from_club as source_name, from_country as source_country, to_country as target_name, to_country as target_country, count(*) as n_transfers, round(coalesce(sum(fee),0)/1e6,1) as total_fee_m from transfers where from_country <> to_country {sc} {lc} {fc} group by from_club, from_country, to_country having count(*) >= {min_n};"
-        
+        sql = f"""
+            SELECT from_club AS source_name, from_country AS source_country,
+                   to_country AS target_name, to_country AS target_country,
+                   COUNT(*) AS n_transfers,
+                   ROUND(COALESCE(SUM(fee), 0) / 1e6, 1) AS total_fee_m
+            FROM transfers
+            WHERE from_country <> to_country {sc} {lc} {fc} {cc} {tc} {yc} {nc} {ac}
+            GROUP BY from_club, from_country, to_country
+            HAVING COUNT(*) >= {min_n}
+            ORDER BY n_transfers DESC, total_fee_m DESC
+        """
 
     else:
         con.close()

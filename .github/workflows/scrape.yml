@@ -1,0 +1,45 @@
+name: Weekly scrape & publish DB
+
+on:
+  schedule:
+    - cron: '0 3 * * 1'   # Every Monday at 03:00 UTC
+  workflow_dispatch:        # Allow manual trigger from GitHub Actions UI
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v3
+        with:
+          version: "latest"
+
+      - name: Install dependencies
+        run: uv sync
+
+      - name: Download existing database (to append new data)
+        env:
+          TRANSFERFLOW_DB_URL: https://github.com/${{ github.repository }}/releases/latest/download/transfers.duckdb
+        run: uv run python download_db.py || echo "No existing release found, starting fresh."
+
+      - name: Run enrichment migration (adds new columns to existing DB)
+        run: uv run python enrich.py
+
+      - name: Scrape all leagues
+        run: uv run python scrape.py
+
+      - name: Upload database to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: data-latest
+          name: "Latest transfer data"
+          body: |
+            Auto-generated release containing the latest transfers.duckdb snapshot.
+            Updated weekly by the scrape workflow.
+          files: transfers.duckdb
+          token: ${{ secrets.GITHUB_TOKEN }}

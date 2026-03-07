@@ -11,7 +11,14 @@ import pydeck as pdk
 import streamlit as st
 
 from geo import COUNTRY_COORDS
-from queries import get_fee_range, get_flows, get_options, get_seasons
+from queries import (
+    get_age_range,
+    get_fee_range,
+    get_flows,
+    get_options,
+    get_seasons,
+    get_transfers_for_flow,
+)
 
 st.set_page_config(page_title="Transfer Flow Visualiser", layout="wide")
 
@@ -41,13 +48,62 @@ to_clubs = (
 
 st.sidebar.divider()
 
+# Season range slider
 try:
-    seasons = ["All"] + get_seasons()
+    _raw_seasons = get_seasons()
+    season_list = sorted(set(_raw_seasons))  # ascending order for slider
 except Exception:
-    seasons = ["All"]
-season = st.sidebar.selectbox("Season", seasons)
+    season_list = []
+
+if len(season_list) >= 2:
+    season_from, season_to = st.sidebar.select_slider(
+        "Season range",
+        options=season_list,
+        value=(season_list[0], season_list[-1]),
+    )
+elif len(season_list) == 1:
+    season_from = season_to = season_list[0]
+    st.sidebar.caption(f"Season: {season_from}")
+else:
+    season_from = season_to = "All"
 
 transfer_type = st.sidebar.selectbox("Transfer type", ["All", "Permanent", "Loan"])
+
+st.sidebar.divider()
+
+from_continents = st.sidebar.multiselect(
+    "From continent", get_options("from_continent")
+)
+to_continents = st.sidebar.multiselect(
+    "To continent", get_options("to_continent")
+)
+
+# Directional tier filter
+tier_opts = {"Any": None, "Tier 1 (top flight)": 1, "Tier 2": 2}
+from_tier_label = st.sidebar.selectbox("From league tier", list(tier_opts.keys()))
+to_tier_label   = st.sidebar.selectbox("To league tier",   list(tier_opts.keys()))
+from_tier = tier_opts[from_tier_label]
+to_tier   = tier_opts[to_tier_label]
+
+# Youth club filter (from and to separately)
+from_youth = st.sidebar.selectbox("From youth club", ["All", "Youth only", "Non-youth only"])
+to_youth   = st.sidebar.selectbox("To youth club",   ["All", "Youth only", "Non-youth only"])
+
+st.sidebar.divider()
+
+# Nationality filter
+nationalities = st.sidebar.multiselect("Player nationality", get_options("nationality"))
+
+# Age filter
+_age_min_db, _age_max_db = get_age_range()
+age_min, age_max = st.sidebar.slider(
+    "Player age range",
+    min_value=_age_min_db,
+    max_value=_age_max_db,
+    value=(_age_min_db, _age_max_db),
+)
+
+st.sidebar.divider()
 
 metric = st.sidebar.radio("Arc thickness =", ["Transfer count", "Total fee (€M)"])
 
@@ -73,15 +129,21 @@ if flow_type in ("Club → Country", "Country → Club"):
 # Query
 # ---------------------------------------------------------------------------
 try:
-    df = get_flows(flow_type, season, transfer_type, min_n,
-                   fee_min_m, fee_max_m, _fee_max_db)
-except NotImplementedError:
-    st.error(
-        "**queries.py is not yet complete.** "
-        "Fill in the TODO sections in `queries.py` to see the arcs.",
-        icon="🛠️",
+    df = get_flows(
+        flow_type, season_from, season_to, transfer_type, min_n,
+        fee_min_m, fee_max_m, _fee_max_db,
+        from_continents=from_continents or None,
+        to_continents=to_continents or None,
+        from_tier=from_tier,
+        to_tier=to_tier,
+        from_youth=from_youth,
+        to_youth=to_youth,
+        nationalities=nationalities or None,
+        age_min=age_min,
+        age_max=age_max,
+        abs_age_min=_age_min_db,
+        abs_age_max=_age_max_db,
     )
-    st.stop()
 except Exception as exc:
     st.error(f"Query error: {exc}")
     st.stop()
@@ -217,15 +279,42 @@ else:
     st.pydeck_chart(deck, use_container_width=True)
 
 # ---------------------------------------------------------------------------
-# Raw data expander
+# Flow summary table + drill-down
 # ---------------------------------------------------------------------------
-with st.expander("Raw data"):
+with st.expander("Flow summary", expanded=False):
     if not df.empty:
         display_cols = [
             "source_name", "source_country",
             "target_name", "target_country",
             "n_transfers", "total_fee_m",
         ]
-        st.dataframe(df[display_cols].reset_index(drop=True))
+        summary_df = df[display_cols].reset_index(drop=True)
+        sel = st.dataframe(
+            summary_df,
+            use_container_width=True,
+            on_select="rerun",
+            selection_mode="single-row",
+            key="flow_table",
+        )
+        selected_rows = sel.selection.rows
+        if selected_rows:
+            idx = selected_rows[0]
+            row = df.iloc[idx]
+            st.markdown(
+                f"**{row['source_name']} → {row['target_name']}** "
+                f"— {int(row['n_transfers'])} individual transfers"
+            )
+            detail = get_transfers_for_flow(
+                flow_type,
+                row["source_name"],
+                row["target_name"],
+                season_from,
+                season_to,
+                transfer_type,
+            )
+            if detail.empty:
+                st.info("No individual transfer records found for this flow.")
+            else:
+                st.dataframe(detail, use_container_width=True)
     else:
         st.write("No data.")
